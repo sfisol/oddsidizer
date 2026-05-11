@@ -26,12 +26,10 @@ impl RaceDistance {
             yards,
         }
     }
-}
 
-impl fmt::Display for RaceDistance {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    pub fn format(&self, separator: &str) -> String {
         if self.miles == 0 && self.furlongs == 0 && self.yards == 0 {
-            return write!(f, "0y");
+            return "0y".to_string();
         }
 
         let mut parts = Vec::new();
@@ -46,7 +44,13 @@ impl fmt::Display for RaceDistance {
             parts.push(format!("{}y", self.yards));
         }
 
-        write!(f, "{}", parts.join(" "))
+        parts.join(separator)
+    }
+}
+
+impl fmt::Display for RaceDistance {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.format(" "))
     }
 }
 
