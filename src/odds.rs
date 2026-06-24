@@ -1,3 +1,6 @@
+use std::fmt;
+use std::str::FromStr;
+
 use rust_decimal::Decimal;
 
 use crate::{
@@ -11,6 +14,51 @@ pub enum Odds {
     American(i32),
     Decimal(Decimal),
     Fractional { num: u32, den: u32 },
+}
+
+/// Error returned when parsing a fractional odds string (e.g. `"4/5"`) fails.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParseOddsError {
+    /// The string did not contain exactly one `/` separating numerator and denominator.
+    MissingSlash,
+    /// The numerator or denominator was not a valid non-negative integer.
+    InvalidNumber,
+}
+
+impl fmt::Display for ParseOddsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ParseOddsError::MissingSlash => {
+                write!(f, "expected fractional odds in the form `num/den`")
+            }
+            ParseOddsError::InvalidNumber => {
+                write!(f, "numerator and denominator must be non-negative integers")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ParseOddsError {}
+
+/// Parse a fractional odds string such as `"4/5"` or `"1/1"` into [`Odds::Fractional`].
+///
+/// Surrounding whitespace (around the whole string and either side of the `/`) is ignored.
+/// Only the fractional form is accepted; use the [`From`] impls for the other formats.
+impl FromStr for Odds {
+    type Err = ParseOddsError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let (num, den) = s.split_once('/').ok_or(ParseOddsError::MissingSlash)?;
+        let num = num
+            .trim()
+            .parse::<u32>()
+            .map_err(|_| ParseOddsError::InvalidNumber)?;
+        let den = den
+            .trim()
+            .parse::<u32>()
+            .map_err(|_| ParseOddsError::InvalidNumber)?;
+        Ok(Odds::Fractional { num, den })
+    }
 }
 
 impl From<i32> for Odds {
@@ -331,5 +379,45 @@ mod tests {
                 .to_decimal_str()
                 .is_err()
         );
+    }
+
+    #[test]
+    fn test_fractional_from_str() {
+        // Valid fractions parse to Fractional and convert to the expected decimal.
+        assert_decimal_ok_eq("4/5".parse::<Odds>().unwrap().to_decimal(), dec!(1.8));
+        assert_decimal_ok_eq("1/1".parse::<Odds>().unwrap().to_decimal(), dec!(2.0));
+        // Surrounding whitespace is tolerated.
+        assert_decimal_ok_eq(" 5 / 2 ".parse::<Odds>().unwrap().to_decimal(), dec!(3.5));
+
+        match "4/5".parse::<Odds>().unwrap() {
+            Odds::Fractional { num, den } => assert_eq!((num, den), (4, 5)),
+            _ => panic!("Expected Odds::Fractional"),
+        }
+
+        // Malformed inputs (`Odds` is not `Debug`, so match on the error directly).
+        assert!(matches!(
+            "45".parse::<Odds>(),
+            Err(ParseOddsError::MissingSlash)
+        ));
+        assert!(matches!(
+            "abc".parse::<Odds>(),
+            Err(ParseOddsError::MissingSlash)
+        ));
+        assert!(matches!(
+            "a/5".parse::<Odds>(),
+            Err(ParseOddsError::InvalidNumber)
+        ));
+        assert!(matches!(
+            "4/b".parse::<Odds>(),
+            Err(ParseOddsError::InvalidNumber)
+        ));
+        assert!(matches!(
+            "-4/5".parse::<Odds>(),
+            Err(ParseOddsError::InvalidNumber)
+        ));
+        assert!(matches!(
+            "4/5/6".parse::<Odds>(),
+            Err(ParseOddsError::InvalidNumber)
+        ));
     }
 }
