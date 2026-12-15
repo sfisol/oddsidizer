@@ -229,7 +229,7 @@ pub fn american_to_fractional_custom(
     }
 
     let decimal = american_to_decimal_inner(value)?;
-    decimal_to_fractional(decimal)
+    decimal_to_fractional_custom(decimal, config)
 }
 
 /// Convert from decimal to american with default parameters.
@@ -434,6 +434,21 @@ mod tests {
         assert_eq!(
             american_to_fractional_custom(-150, &ConversionConfig::default().no_lookup()),
             Ok((2, 3))
+        );
+
+        // The config also applies to the decimal step (regression: defaults were used there)
+        assert_eq!(american_to_fractional(150), Ok((6, 4)));
+        assert_eq!(
+            american_to_fractional_custom(150, &ConversionConfig::default().no_lookup()),
+            Ok((3, 2))
+        );
+        assert_eq!(american_to_fractional(-111), Ok((100, 111)));
+        assert_eq!(
+            american_to_fractional_custom(
+                -111,
+                &ConversionConfig::default().plain_fraction_strategy()
+            ),
+            Ok((901, 1000))
         );
 
         // Real-world examples (Underdogs)
