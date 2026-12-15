@@ -203,7 +203,7 @@ assert_eq!(frac_extended, Some((1, 750)));
 
 ### `RaceDistance`
 
-The [`RaceDistance`] struct represents a distance in miles, furlongs, and yards. It can be constructed from a total yardage and implements `Display` for easy formatting.
+The [`RaceDistance`] struct represents a distance in miles, furlongs, and yards. It can be constructed from a total yardage and implements `Display` for easy formatting; `format` does the same with a custom separator.
 
 ```rust
 use oddsidizer::RaceDistance;
@@ -227,6 +227,9 @@ assert_eq!(dist_mile.to_string(), "1m");
 assert_eq!(dist_sprint.to_string(), "6f");
 assert_eq!(dist_odd.to_string(), "219y");
 assert_eq!(dist_zero.to_string(), "0y");
+
+// --- Custom separator ---
+assert_eq!(dist_long.format(", "), "1m, 1f, 20y");
 
 // You can print it directly
 println!("The race distance is: {}", dist_long);
