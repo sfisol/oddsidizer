@@ -6,7 +6,7 @@ use crate::{
     fractional_to_decimal,
 };
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Odds {
     American(i32),
     Decimal(Decimal),
@@ -159,6 +159,19 @@ mod tests {
         } else {
             panic!("Expected Odds::Fractional");
         }
+    }
+
+    #[test]
+    fn test_odds_debug_and_eq() {
+        assert_eq!(Odds::from((4, 5)), Odds::Fractional { num: 4, den: 5 });
+        assert_eq!(Odds::from(dec!(1.50)), Odds::Decimal(dec!(1.5)));
+        assert_ne!(Odds::from(150), Odds::from(-150));
+
+        // Equality compares the stored representation, not the price
+        assert_ne!(Odds::from((2, 4)), Odds::from((1, 2)));
+        assert_ne!(Odds::from(100), Odds::from(dec!(2.0)));
+
+        assert_eq!(format!("{:?}", Odds::from(150)), "American(150)");
     }
 
     #[test]

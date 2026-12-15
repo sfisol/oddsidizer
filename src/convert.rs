@@ -1,3 +1,5 @@
+use std::fmt;
+
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use rust_decimal_macros::dec;
 
@@ -301,7 +303,8 @@ pub fn normalize_american_odds(odds: i32) -> i32 {
     }
 }
 
-#[derive(Debug, PartialEq)]
+/// Error returned by the conversion functions.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConversionError {
     /// American odds value cannot be zero.
     AmericanZero,
@@ -313,6 +316,19 @@ pub enum ConversionError {
     /// which equal decimal 1.0).
     InvalidDecimal,
 }
+
+impl fmt::Display for ConversionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            ConversionError::AmericanZero => "american odds cannot be zero",
+            ConversionError::DenominatorZero => "fractional odds denominator cannot be zero",
+            ConversionError::DecimalOverflow => "odds value out of range for the conversion",
+            ConversionError::InvalidDecimal => "decimal odds must be greater than 1.0",
+        })
+    }
+}
+
+impl std::error::Error for ConversionError {}
 
 #[cfg(test)]
 mod tests {
@@ -576,6 +592,25 @@ mod tests {
                 &ConversionConfig::default().plain_fraction_strategy()
             ),
             Ok((2, 125))
+        );
+    }
+
+    #[test]
+    fn test_conversion_error_display() {
+        assert_eq!(
+            ConversionError::AmericanZero.to_string(),
+            "american odds cannot be zero"
+        );
+        assert_eq!(
+            ConversionError::InvalidDecimal.to_string(),
+            "decimal odds must be greater than 1.0"
+        );
+
+        // Usable as a standard error
+        let err: Box<dyn std::error::Error> = Box::new(ConversionError::DenominatorZero);
+        assert_eq!(
+            err.to_string(),
+            "fractional odds denominator cannot be zero"
         );
     }
 
