@@ -1,6 +1,6 @@
 [package]
 name = "oddsidizer"
-version = "0.1.0"
+version = "0.1.1"
 authors = ["Michał Pokrywka <wolfmoon@o2.pl>"]
 description = "Rust library for converting betting odds between American, Decimal and Fractional formats"
 readme = "README.md"
