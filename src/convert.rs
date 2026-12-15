@@ -1,3 +1,5 @@
+use std::fmt;
+
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use rust_decimal_macros::dec;
 
@@ -55,10 +57,15 @@ fn american_to_decimal_inner(value: i32) -> Result<Decimal, ConversionError> {
     }
 }
 
-// Convert from fractional to decimal (doesn't use conversion parameters).
+/// Convert from fractional to decimal (doesn't use conversion parameters).
+///
+/// A zero numerator gives decimal odds of 1.0, so it fails with `InvalidDecimal`,
+/// the same as in [`fractional_to_american`].
 pub fn fractional_to_decimal(num: u32, den: u32) -> Result<Decimal, ConversionError> {
     if den == 0 {
         Err(ConversionError::DenominatorZero)
+    } else if num == 0 {
+        Err(ConversionError::InvalidDecimal)
     } else {
         Ok(Decimal::from(num) / Decimal::from(den) + Decimal::ONE)
     }
@@ -108,20 +115,21 @@ pub fn decimal_to_fractional_plain(
         return Err(ConversionError::InvalidDecimal);
     }
 
-    let numerator = (value - Decimal::ONE) * Decimal::ONE_THOUSAND;
-    let numerator = numerator
+    // The fraction is computed in thousandths, then reduced.
+    const DENOMINATOR: u64 = 1000;
+
+    let numerator = (value - Decimal::ONE)
+        .checked_mul(Decimal::from(DENOMINATOR))
+        .ok_or(ConversionError::DecimalOverflow)?
         .round_dp_with_strategy(0, config.rounding_strategy)
         .to_u64()
-        .unwrap_or_default();
+        .ok_or(ConversionError::DecimalOverflow)?;
 
-    let divisor: u64 = num_integer::gcd(numerator, 100000);
-
-    let num = Decimal::from(numerator) / Decimal::from(divisor);
-    let den = Decimal::ONE_THOUSAND / Decimal::from(divisor);
+    let divisor = num_integer::gcd(numerator, DENOMINATOR);
 
     Ok((
-        num.to_u32().unwrap_or_default(),
-        den.to_u32().unwrap_or_default(),
+        checked_u32(numerator / divisor)?,
+        checked_u32(DENOMINATOR / divisor)?,
     ))
 }
 
@@ -134,6 +142,11 @@ pub fn decimal_to_fractional_simplify(value: Decimal) -> Result<(u32, u32), Conv
     }
 
     let fractional_part = value - Decimal::ONE;
+
+    // The whole part alone has to fit in the numerator.
+    if fractional_part.trunc() > Decimal::from(u32::MAX) {
+        return Err(ConversionError::DecimalOverflow);
+    }
 
     // Set a practical limit for denominators in betting odds.
     const MAX_DENOMINATOR: u64 = 1000;
@@ -187,7 +200,12 @@ pub fn decimal_to_fractional_simplify(value: Decimal) -> Result<(u32, u32), Conv
         den = 1;
     }
 
-    Ok((num as u32, den as u32))
+    Ok((checked_u32(num)?, checked_u32(den)?))
+}
+
+/// Narrow a computed numerator or denominator, failing instead of truncating.
+fn checked_u32(value: u64) -> Result<u32, ConversionError> {
+    u32::try_from(value).map_err(|_| ConversionError::DecimalOverflow)
 }
 
 /// Convert from american to fractional with default parameters.
@@ -218,7 +236,7 @@ pub fn american_to_fractional_custom(
     }
 
     let decimal = american_to_decimal_inner(value)?;
-    decimal_to_fractional(decimal)
+    decimal_to_fractional_custom(decimal, config)
 }
 
 /// Convert from decimal to american with default parameters.
@@ -232,15 +250,22 @@ pub fn decimal_to_american_custom(
     config: &ConversionConfig,
 ) -> Result<i32, ConversionError> {
     if decimal >= Decimal::TWO {
-        ((decimal - Decimal::ONE) * Decimal::ONE_HUNDRED)
-            .round_dp_with_strategy(0, config.rounding_strategy)
-            .to_i32()
+        (decimal - Decimal::ONE)
+            .checked_mul(Decimal::ONE_HUNDRED)
+            .and_then(|odds| {
+                odds.round_dp_with_strategy(0, config.rounding_strategy)
+                    .to_i32()
+            })
             .ok_or(ConversionError::DecimalOverflow)
             .map(normalize_american_odds)
     } else if decimal > Decimal::ONE {
-        (-Decimal::ONE_HUNDRED / (decimal - Decimal::ONE))
-            .round_dp_with_strategy(0, config.rounding_strategy)
-            .to_i32()
+        // Overflows for decimals extremely close to 1.0
+        (-Decimal::ONE_HUNDRED)
+            .checked_div(decimal - Decimal::ONE)
+            .and_then(|odds| {
+                odds.round_dp_with_strategy(0, config.rounding_strategy)
+                    .to_i32()
+            })
             .ok_or(ConversionError::DecimalOverflow)
     } else {
         Err(ConversionError::InvalidDecimal)
@@ -278,17 +303,32 @@ pub fn normalize_american_odds(odds: i32) -> i32 {
     }
 }
 
-#[derive(Debug, PartialEq)]
+/// Error returned by the conversion functions.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConversionError {
     /// American odds value cannot be zero.
     AmericanZero,
     /// Denominator in fractional odds cannot be zero.
     DenominatorZero,
-    /// Ran into overflow while computing decimal from or to decimal value.
+    /// The value is out of range for the conversion: the result or an intermediate step overflows.
     DecimalOverflow,
-    /// Decimal odds cannot be less or equal 1.0
+    /// Decimal odds cannot be less or equal 1.0 (also returned for fractional odds 0/n,
+    /// which equal decimal 1.0).
     InvalidDecimal,
 }
+
+impl fmt::Display for ConversionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            ConversionError::AmericanZero => "american odds cannot be zero",
+            ConversionError::DenominatorZero => "fractional odds denominator cannot be zero",
+            ConversionError::DecimalOverflow => "odds value out of range for the conversion",
+            ConversionError::InvalidDecimal => "decimal odds must be greater than 1.0",
+        })
+    }
+}
+
+impl std::error::Error for ConversionError {}
 
 #[cfg(test)]
 mod tests {
@@ -345,10 +385,19 @@ mod tests {
         // Unrealistic / Edge cases
         assert_decimal_eq(fractional_to_decimal(1000, 1).unwrap(), dec!(1001.0));
         assert_decimal_eq(fractional_to_decimal(1, 1000).unwrap(), dec!(1.001));
-        assert_decimal_eq(fractional_to_decimal(0, 1).unwrap(), dec!(1.0));
 
         // Invalid cases
         assert!(fractional_to_decimal(10, 0).is_err());
+
+        // 0/n is decimal 1.0, rejected the same way as in fractional_to_american
+        assert_eq!(
+            fractional_to_decimal(0, 1),
+            Err(ConversionError::InvalidDecimal)
+        );
+        assert_eq!(
+            fractional_to_american(0, 1),
+            Err(ConversionError::InvalidDecimal)
+        );
     }
 
     #[test]
@@ -416,6 +465,21 @@ mod tests {
         assert_eq!(
             american_to_fractional_custom(-150, &ConversionConfig::default().no_lookup()),
             Ok((2, 3))
+        );
+
+        // The config also applies to the decimal step (regression: defaults were used there)
+        assert_eq!(american_to_fractional(150), Ok((6, 4)));
+        assert_eq!(
+            american_to_fractional_custom(150, &ConversionConfig::default().no_lookup()),
+            Ok((3, 2))
+        );
+        assert_eq!(american_to_fractional(-111), Ok((100, 111)));
+        assert_eq!(
+            american_to_fractional_custom(
+                -111,
+                &ConversionConfig::default().plain_fraction_strategy()
+            ),
+            Ok((901, 1000))
         );
 
         // Real-world examples (Underdogs)
@@ -491,6 +555,109 @@ mod tests {
         assert_eq!(
             super::decimal_to_fractional(dec!(1.0)),
             Err(ConversionError::InvalidDecimal)
+        );
+    }
+
+    #[test]
+    fn test_decimal_to_fractional_plain() {
+        let config = &ConversionConfig::default()
+            .no_lookup()
+            .plain_fraction_strategy();
+
+        let test_cases = [
+            // Whole numbers (regression: these produced a zero denominator)
+            (dec!(3.0), (2, 1)),
+            (dec!(6.0), (5, 1)),
+            (dec!(9.0), (8, 1)),
+            // Thousandths with many factors of 2 or 5 (regression: reduced too far)
+            (dec!(1.016), (2, 125)),
+            (dec!(1.032), (4, 125)),
+            (dec!(1.5), (1, 2)),
+            (dec!(2.5), (3, 2)),
+            (dec!(1.33), (33, 100)),
+        ];
+
+        for (value, expected) in test_cases {
+            assert_eq!(
+                super::decimal_to_fractional_custom(value, config),
+                Ok(expected),
+                "Failed on {value}"
+            );
+        }
+
+        // Values missing from the lookup tables take the same path with lookup enabled
+        assert_eq!(
+            super::decimal_to_fractional_custom(
+                dec!(1.016),
+                &ConversionConfig::default().plain_fraction_strategy()
+            ),
+            Ok((2, 125))
+        );
+    }
+
+    #[test]
+    fn test_conversion_error_display() {
+        assert_eq!(
+            ConversionError::AmericanZero.to_string(),
+            "american odds cannot be zero"
+        );
+        assert_eq!(
+            ConversionError::InvalidDecimal.to_string(),
+            "decimal odds must be greater than 1.0"
+        );
+
+        // Usable as a standard error
+        let err: Box<dyn std::error::Error> = Box::new(ConversionError::DenominatorZero);
+        assert_eq!(
+            err.to_string(),
+            "fractional odds denominator cannot be zero"
+        );
+    }
+
+    #[test]
+    fn test_overflow_is_an_error() {
+        let plain = &ConversionConfig::default()
+            .no_lookup()
+            .plain_fraction_strategy();
+
+        // The largest numerator that still fits in u32
+        assert_eq!(
+            decimal_to_fractional_custom(dec!(4294967296), plain),
+            Ok((u32::MAX, 1))
+        );
+        assert_eq!(
+            decimal_to_fractional_simplify(dec!(4294967296)),
+            Ok((u32::MAX, 1))
+        );
+
+        // Regression: these were truncated, zeroed, turned into 1/1 or panicked
+        let too_big = [
+            dec!(4294967297),
+            dec!(20000000000000000),
+            dec!(100000000000000000001),
+            Decimal::MAX,
+        ];
+
+        for value in too_big {
+            assert_eq!(
+                decimal_to_fractional_custom(value, plain),
+                Err(ConversionError::DecimalOverflow),
+                "Plain failed on {value}"
+            );
+            assert_eq!(
+                decimal_to_fractional_simplify(value),
+                Err(ConversionError::DecimalOverflow),
+                "Simplify failed on {value}"
+            );
+        }
+
+        assert_eq!(
+            decimal_to_american(Decimal::MAX),
+            Err(ConversionError::DecimalOverflow)
+        );
+        assert_eq!(
+            decimal_to_american(dec!(1.0000000000000000000000000001)),
+            Err(ConversionError::DecimalOverflow)
         );
     }
 

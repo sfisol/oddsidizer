@@ -6,7 +6,7 @@ use crate::{
     fractional_to_decimal,
 };
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Odds {
     American(i32),
     Decimal(Decimal),
@@ -106,13 +106,15 @@ impl Odds {
     }
 
     /// Convert from american or fractional to decimal using default parameters
-    /// (if already decimal, just take the value) and format to string.
+    /// (if already decimal, just take the value) and format to string
+    /// rounded to 2 decimal places.
     pub fn to_decimal_str(&self) -> Result<String, ConversionError> {
         self.to_decimal_str_custom(&ConversionConfig::default())
     }
 
     /// Convert from american or fractional to decimal using custom parameters
-    /// (if already decimal, just take the value) and format to string.
+    /// (if already decimal, just take the value) and format to string
+    /// rounded to 2 decimal places with the config's rounding strategy.
     pub fn to_decimal_str_custom(
         &self,
         config: &ConversionConfig,
@@ -120,7 +122,7 @@ impl Odds {
         let decimal = self.to_decimal_custom(config)?;
         Ok(format!(
             "{:.2}",
-            decimal.round_dp_with_strategy(2, rust_decimal::RoundingStrategy::MidpointAwayFromZero)
+            decimal.round_dp_with_strategy(2, config.rounding_strategy)
         ))
     }
 }
@@ -157,6 +159,19 @@ mod tests {
         } else {
             panic!("Expected Odds::Fractional");
         }
+    }
+
+    #[test]
+    fn test_odds_debug_and_eq() {
+        assert_eq!(Odds::from((4, 5)), Odds::Fractional { num: 4, den: 5 });
+        assert_eq!(Odds::from(dec!(1.50)), Odds::Decimal(dec!(1.5)));
+        assert_ne!(Odds::from(150), Odds::from(-150));
+
+        // Equality compares the stored representation, not the price
+        assert_ne!(Odds::from((2, 4)), Odds::from((1, 2)));
+        assert_ne!(Odds::from(100), Odds::from(dec!(2.0)));
+
+        assert_eq!(format!("{:?}", Odds::from(150)), "American(150)");
     }
 
     #[test]
@@ -296,6 +311,17 @@ mod tests {
                 .unwrap(),
             "1.67"
         ); // Tests rounding
+
+        // Custom rounding strategy (regression: the config's strategy was ignored)
+        let round_down =
+            ConversionConfig::default().rounding_strategy(rust_decimal::RoundingStrategy::ToZero);
+        assert_eq!(
+            Odds::Decimal(dec!(1.666))
+                .to_decimal_str_custom(&round_down)
+                .unwrap(),
+            "1.66"
+        );
+        assert_eq!(Odds::Decimal(dec!(1.666)).to_decimal_str().unwrap(), "1.67");
 
         // Error cases
         assert!(Odds::American(0).to_decimal_str().is_err());
