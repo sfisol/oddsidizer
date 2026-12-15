@@ -19,10 +19,15 @@ pub enum Odds {
 /// Error returned when parsing a fractional odds string (e.g. `"4/5"`) fails.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParseOddsError {
-    /// The string did not contain exactly one `/` separating numerator and denominator.
+    /// The string contains no `/` separating numerator and denominator.
     MissingSlash,
-    /// The numerator or denominator was not a valid non-negative integer.
+    /// The numerator or denominator is not a valid non-negative integer
+    /// (this includes a second `/`, as in `4/5/6`).
     InvalidNumber,
+    /// The numerator is zero: 0/n odds pay nothing and no conversion accepts them.
+    NumeratorZero,
+    /// The denominator is zero.
+    DenominatorZero,
 }
 
 impl fmt::Display for ParseOddsError {
@@ -34,6 +39,12 @@ impl fmt::Display for ParseOddsError {
             ParseOddsError::InvalidNumber => {
                 write!(f, "numerator and denominator must be non-negative integers")
             }
+            ParseOddsError::NumeratorZero => {
+                write!(f, "fractional odds numerator cannot be zero")
+            }
+            ParseOddsError::DenominatorZero => {
+                write!(f, "fractional odds denominator cannot be zero")
+            }
         }
     }
 }
@@ -43,7 +54,15 @@ impl std::error::Error for ParseOddsError {}
 /// Parse a fractional odds string such as `"4/5"` or `"1/1"` into [`Odds::Fractional`].
 ///
 /// Surrounding whitespace (around the whole string and either side of the `/`) is ignored.
+/// A zero numerator or denominator is rejected, as no conversion accepts it.
 /// Only the fractional form is accepted; use the [`From`] impls for the other formats.
+///
+/// ```
+/// use oddsidizer::{Odds, ParseOddsError};
+///
+/// assert_eq!("4/5".parse::<Odds>(), Ok(Odds::Fractional { num: 4, den: 5 }));
+/// assert_eq!("4/0".parse::<Odds>(), Err(ParseOddsError::DenominatorZero));
+/// ```
 impl FromStr for Odds {
     type Err = ParseOddsError;
 
@@ -57,6 +76,14 @@ impl FromStr for Odds {
             .trim()
             .parse::<u32>()
             .map_err(|_| ParseOddsError::InvalidNumber)?;
+
+        if den == 0 {
+            return Err(ParseOddsError::DenominatorZero);
+        }
+        if num == 0 {
+            return Err(ParseOddsError::NumeratorZero);
+        }
+
         Ok(Odds::Fractional { num, den })
     }
 }
@@ -383,41 +410,35 @@ mod tests {
 
     #[test]
     fn test_fractional_from_str() {
-        // Valid fractions parse to Fractional and convert to the expected decimal.
+        assert_eq!(
+            "4/5".parse::<Odds>(),
+            Ok(Odds::Fractional { num: 4, den: 5 })
+        );
+        // Surrounding whitespace is tolerated.
+        assert_eq!(
+            " 5 / 2 ".parse::<Odds>(),
+            Ok(Odds::Fractional { num: 5, den: 2 })
+        );
+
+        // Valid fractions convert to the expected decimal.
         assert_decimal_ok_eq("4/5".parse::<Odds>().unwrap().to_decimal(), dec!(1.8));
         assert_decimal_ok_eq("1/1".parse::<Odds>().unwrap().to_decimal(), dec!(2.0));
-        // Surrounding whitespace is tolerated.
-        assert_decimal_ok_eq(" 5 / 2 ".parse::<Odds>().unwrap().to_decimal(), dec!(3.5));
 
-        match "4/5".parse::<Odds>().unwrap() {
-            Odds::Fractional { num, den } => assert_eq!((num, den), (4, 5)),
-            _ => panic!("Expected Odds::Fractional"),
+        let invalid = [
+            ("45", ParseOddsError::MissingSlash),
+            ("abc", ParseOddsError::MissingSlash),
+            ("a/5", ParseOddsError::InvalidNumber),
+            ("4/b", ParseOddsError::InvalidNumber),
+            ("-4/5", ParseOddsError::InvalidNumber),
+            ("4/5/6", ParseOddsError::InvalidNumber),
+            // Zero parts: no conversion accepts them, so parsing rejects them up front
+            ("4/0", ParseOddsError::DenominatorZero),
+            ("0/1", ParseOddsError::NumeratorZero),
+            ("0/0", ParseOddsError::DenominatorZero),
+        ];
+
+        for (input, expected) in invalid {
+            assert_eq!(input.parse::<Odds>(), Err(expected), "Failed on {input:?}");
         }
-
-        // Malformed inputs (`Odds` is not `Debug`, so match on the error directly).
-        assert!(matches!(
-            "45".parse::<Odds>(),
-            Err(ParseOddsError::MissingSlash)
-        ));
-        assert!(matches!(
-            "abc".parse::<Odds>(),
-            Err(ParseOddsError::MissingSlash)
-        ));
-        assert!(matches!(
-            "a/5".parse::<Odds>(),
-            Err(ParseOddsError::InvalidNumber)
-        ));
-        assert!(matches!(
-            "4/b".parse::<Odds>(),
-            Err(ParseOddsError::InvalidNumber)
-        ));
-        assert!(matches!(
-            "-4/5".parse::<Odds>(),
-            Err(ParseOddsError::InvalidNumber)
-        ));
-        assert!(matches!(
-            "4/5/6".parse::<Odds>(),
-            Err(ParseOddsError::InvalidNumber)
-        ));
     }
 }
