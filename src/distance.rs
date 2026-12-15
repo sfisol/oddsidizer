@@ -26,12 +26,18 @@ impl RaceDistance {
             yards,
         }
     }
-}
 
-impl fmt::Display for RaceDistance {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    /// Formats the distance like [`Display`](fmt::Display) does, but joins the non-zero
+    /// parts with `separator` instead of a space. A zero distance is formatted as `0y`.
+    ///
+    /// ```
+    /// use oddsidizer::RaceDistance;
+    ///
+    /// assert_eq!(RaceDistance::from_yards(2000).format(", "), "1m, 1f, 20y");
+    /// ```
+    pub fn format(&self, separator: &str) -> String {
         if self.miles == 0 && self.furlongs == 0 && self.yards == 0 {
-            return write!(f, "0y");
+            return "0y".to_string();
         }
 
         let mut parts = Vec::new();
@@ -46,7 +52,13 @@ impl fmt::Display for RaceDistance {
             parts.push(format!("{}y", self.yards));
         }
 
-        write!(f, "{}", parts.join(" "))
+        parts.join(separator)
+    }
+}
+
+impl fmt::Display for RaceDistance {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.format(" "))
     }
 }
 
@@ -110,5 +122,20 @@ mod tests {
 
         let converted_dist = RaceDistance::from_yards(2000);
         assert_eq!(format!("{}", converted_dist), "1m 1f 20y");
+    }
+
+    #[test]
+    fn test_format_with_separator() {
+        let distance = RaceDistance::from_yards(2000);
+
+        assert_eq!(distance.format(", "), "1m, 1f, 20y");
+        assert_eq!(distance.format(""), "1m1f20y");
+        assert_eq!(distance.format(" "), distance.to_string());
+
+        // A single part has nothing to separate
+        assert_eq!(RaceDistance::from_yards(1320).format(", "), "6f");
+
+        // A zero distance ignores the separator
+        assert_eq!(RaceDistance::from_yards(0).format(", "), "0y");
     }
 }
