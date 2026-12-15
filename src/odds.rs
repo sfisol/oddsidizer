@@ -106,13 +106,15 @@ impl Odds {
     }
 
     /// Convert from american or fractional to decimal using default parameters
-    /// (if already decimal, just take the value) and format to string.
+    /// (if already decimal, just take the value) and format to string
+    /// rounded to 2 decimal places.
     pub fn to_decimal_str(&self) -> Result<String, ConversionError> {
         self.to_decimal_str_custom(&ConversionConfig::default())
     }
 
     /// Convert from american or fractional to decimal using custom parameters
-    /// (if already decimal, just take the value) and format to string.
+    /// (if already decimal, just take the value) and format to string
+    /// rounded to 2 decimal places with the config's rounding strategy.
     pub fn to_decimal_str_custom(
         &self,
         config: &ConversionConfig,
@@ -120,7 +122,7 @@ impl Odds {
         let decimal = self.to_decimal_custom(config)?;
         Ok(format!(
             "{:.2}",
-            decimal.round_dp_with_strategy(2, rust_decimal::RoundingStrategy::MidpointAwayFromZero)
+            decimal.round_dp_with_strategy(2, config.rounding_strategy)
         ))
     }
 }
@@ -296,6 +298,17 @@ mod tests {
                 .unwrap(),
             "1.67"
         ); // Tests rounding
+
+        // Custom rounding strategy (regression: the config's strategy was ignored)
+        let round_down =
+            ConversionConfig::default().rounding_strategy(rust_decimal::RoundingStrategy::ToZero);
+        assert_eq!(
+            Odds::Decimal(dec!(1.666))
+                .to_decimal_str_custom(&round_down)
+                .unwrap(),
+            "1.66"
+        );
+        assert_eq!(Odds::Decimal(dec!(1.666)).to_decimal_str().unwrap(), "1.67");
 
         // Error cases
         assert!(Odds::American(0).to_decimal_str().is_err());
