@@ -55,10 +55,15 @@ fn american_to_decimal_inner(value: i32) -> Result<Decimal, ConversionError> {
     }
 }
 
-// Convert from fractional to decimal (doesn't use conversion parameters).
+/// Convert from fractional to decimal (doesn't use conversion parameters).
+///
+/// A zero numerator gives decimal odds of 1.0, so it fails with `InvalidDecimal`,
+/// the same as in [`fractional_to_american`].
 pub fn fractional_to_decimal(num: u32, den: u32) -> Result<Decimal, ConversionError> {
     if den == 0 {
         Err(ConversionError::DenominatorZero)
+    } else if num == 0 {
+        Err(ConversionError::InvalidDecimal)
     } else {
         Ok(Decimal::from(num) / Decimal::from(den) + Decimal::ONE)
     }
@@ -304,7 +309,8 @@ pub enum ConversionError {
     DenominatorZero,
     /// The value is out of range for the conversion: the result or an intermediate step overflows.
     DecimalOverflow,
-    /// Decimal odds cannot be less or equal 1.0
+    /// Decimal odds cannot be less or equal 1.0 (also returned for fractional odds 0/n,
+    /// which equal decimal 1.0).
     InvalidDecimal,
 }
 
@@ -363,10 +369,19 @@ mod tests {
         // Unrealistic / Edge cases
         assert_decimal_eq(fractional_to_decimal(1000, 1).unwrap(), dec!(1001.0));
         assert_decimal_eq(fractional_to_decimal(1, 1000).unwrap(), dec!(1.001));
-        assert_decimal_eq(fractional_to_decimal(0, 1).unwrap(), dec!(1.0));
 
         // Invalid cases
         assert!(fractional_to_decimal(10, 0).is_err());
+
+        // 0/n is decimal 1.0, rejected the same way as in fractional_to_american
+        assert_eq!(
+            fractional_to_decimal(0, 1),
+            Err(ConversionError::InvalidDecimal)
+        );
+        assert_eq!(
+            fractional_to_american(0, 1),
+            Err(ConversionError::InvalidDecimal)
+        );
     }
 
     #[test]
