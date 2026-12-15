@@ -114,7 +114,7 @@ pub fn decimal_to_fractional_plain(
         .to_u64()
         .unwrap_or_default();
 
-    let divisor: u64 = num_integer::gcd(numerator, 100000);
+    let divisor: u64 = num_integer::gcd(numerator, 1000);
 
     let num = Decimal::from(numerator) / Decimal::from(divisor);
     let den = Decimal::ONE_THOUSAND / Decimal::from(divisor);
@@ -491,6 +491,43 @@ mod tests {
         assert_eq!(
             super::decimal_to_fractional(dec!(1.0)),
             Err(ConversionError::InvalidDecimal)
+        );
+    }
+
+    #[test]
+    fn test_decimal_to_fractional_plain() {
+        let config = &ConversionConfig::default()
+            .no_lookup()
+            .plain_fraction_strategy();
+
+        let test_cases = [
+            // Whole numbers (regression: these produced a zero denominator)
+            (dec!(3.0), (2, 1)),
+            (dec!(6.0), (5, 1)),
+            (dec!(9.0), (8, 1)),
+            // Thousandths with many factors of 2 or 5 (regression: reduced too far)
+            (dec!(1.016), (2, 125)),
+            (dec!(1.032), (4, 125)),
+            (dec!(1.5), (1, 2)),
+            (dec!(2.5), (3, 2)),
+            (dec!(1.33), (33, 100)),
+        ];
+
+        for (value, expected) in test_cases {
+            assert_eq!(
+                super::decimal_to_fractional_custom(value, config),
+                Ok(expected),
+                "Failed on {value}"
+            );
+        }
+
+        // Values missing from the lookup tables take the same path with lookup enabled
+        assert_eq!(
+            super::decimal_to_fractional_custom(
+                dec!(1.016),
+                &ConversionConfig::default().plain_fraction_strategy()
+            ),
+            Ok((2, 125))
         );
     }
 
