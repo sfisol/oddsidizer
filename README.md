@@ -8,7 +8,7 @@ A rust library with tools for converting and formatting data around betting:
 [![crates.io](https://img.shields.io/crates/v/oddsidizer)](https://crates.io/crates/oddsidizer)
 [![Documentation](https://docs.rs/oddsidizer/badge.svg)](https://docs.rs/oddsidizer)
 ![MIT or Apache 2.0 licensed](https://img.shields.io/crates/l/oddsidizer.svg)
-[![Dependency Status](https://deps.rs/crate/oddsidizer/0.1.0/status.svg)](https://deps.rs/crate/oddsidizer/0.1.0)
+[![Dependency Status](https://deps.rs/crate/oddsidizer/0.1.1/status.svg)](https://deps.rs/crate/oddsidizer/0.1.1)
 [![CI](https://github.com/sfisol/oddsidizer/actions/workflows/rust.yml/badge.svg)](https://github.com/sfisol/oddsidizer/actions/workflows/rust.yml)
 [![downloads](https://img.shields.io/crates/d/oddsidizer.svg)](https://crates.io/crates/oddsidizer)
 
