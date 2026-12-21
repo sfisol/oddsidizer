@@ -1,7 +1,7 @@
 <!-- markdownlint-configure-file { "no-duplicate-heading": { "siblings_only": true } } -->
 
 <!-- markdownlint-disable-next-line first-line-h1 -->
-## Unreleased
+## 0.1.1 - 2026-12-21
 
 ### Breaking
 
@@ -11,7 +11,7 @@
 
 - `FromStr` for `Odds`: parses fractional strings such as `4/5`, failing with `ParseOddsError`.
 - `RaceDistance::format(separator)` formats a distance with a custom separator.
-- `Display` and `std::error::Error` for `ConversionError`; `Debug`, `PartialEq` and `Eq` for `Odds`.
+- `Display`, `std::error::Error`, `Clone` and `Eq` for `ConversionError`; `Debug`, `PartialEq` and `Eq` for `Odds`.
 
 ### Fixed
 
